@@ -12,11 +12,11 @@ set -e
 : "${ROW_GROUP_SIZE:=1_000_000}"   # rows per row group (works with preserve_insertion_order=true)
 
 # Run DuckDB, reading data from standard input
-duckdb -c "
+"$DUCKDB" -csv -noheader -c "
     -- 1. Configuration Settings
-    PRAGMA threads = ${DUCKDB_THREADS};
-    PRAGMA memory_limit = '${DUCKDB_MEM}';
-    PRAGMA temp_directory = '${DUCKDB_TEMP}';
+    SET threads = ${DUCKDB_THREADS};
+    SET memory_limit = '${DUCKDB_MEM}';
+    SET temp_directory = '${DUCKDB_TEMP}';
     PRAGMA disable_print_progress_bar;
 
     -- Preserve your existing LC_ALL=C sorted order in the write path
@@ -62,10 +62,13 @@ duckdb -c "
         FROM read_csv(
 			'/dev/stdin', 
 			delim='\t',
+			auto_detect=false,
+			quote='',
+			escape='',
 			all_varchar=true,
 			store_rejects=true,
 			ignore_errors=true,
-                        strict_mode=false, 
+			strict_mode=true,
 			header=true,
 			max_line_size=40971520,
 			columns={
@@ -113,6 +116,9 @@ duckdb -c "
     );
 
 COPY reject_errors TO '${DUCKDB_FILENAME}-errors.csv' (HEADER, DELIMITER',');
+-- Keep the diagnostic CSV, but never report a partial conversion as successful.
+SELECT error(count(DISTINCT line) || ' malformed input line(s); see ${DUCKDB_FILENAME}-errors.csv')
+FROM reject_errors HAVING count(*) > 0;
 "
 
 echo "Conversion complete: ${DUCKDB_FILENAME} created."

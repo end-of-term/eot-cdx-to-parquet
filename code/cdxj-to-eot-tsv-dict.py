@@ -50,13 +50,26 @@ fieldnames = [
 
 
 buffer = io.StringIO()
-writer = csv.DictWriter(buffer, fieldnames=fieldnames, delimiter='\t', extrasaction='ignore')
+# Plain TSV: one record per line, literal quotes, no embedded delimiters.
+writer = csv.DictWriter(buffer, fieldnames=fieldnames, delimiter='\t',
+                        extrasaction='ignore', quoting=csv.QUOTE_NONE, quotechar=None)
 writer.writeheader()
 
 stdout_write = sys.stdout.write
 CHUNK_SIZE = 10000
 
 MULTI_SLASH_REGEX = re.compile(r'^(https?):\/{3,}')
+
+FIELD_BREAKS = re.compile(r'[\t\r\n]+')
+
+
+def clean_field(value):
+    if not isinstance(value, str):
+        return value
+    if '\t' in value or '\r' in value or '\n' in value:
+        value = FIELD_BREAKS.sub(' ', value)
+    return value.strip() or '-'
+
 
 def reverse_hostname(hostname):
     """
@@ -215,7 +228,7 @@ for line in fileinput.input():
     row['subset'] = 'warc'
     row['extension'] = get_ext(surt) or '-'
 
-    writer.writerow(row)
+    writer.writerow({key: clean_field(value) for key, value in row.items()})
     
     if fileinput.lineno() % CHUNK_SIZE == 0:
         stdout_write(buffer.getvalue())
